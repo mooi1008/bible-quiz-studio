@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣经知识大闯关 · 云端工作台</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--navy:#14243b;--gold:#c49a45;--paper:#f7f4ec;--ink:#243247;--muted:#6c7787;--line:#e5e0d5;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:var(--navy);color:white;padding:22px 18px}header h1{font-size:22px;margin:0 0 4px}header p{margin:0;color:#d8deea;font-size:13px}
+main{max-width:900px;margin:0 auto;padding:16px}.card{background:white;border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 14px;box-shadow:0 2px 10px #1c2c4010}
+h2{font-size:18px;margin:0 0 12px;color:var(--navy)}label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
+input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d7dce3;border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
+textarea{min-height:72px;resize:vertical}button{border:0;border-radius:10px;background:var(--navy);color:white;padding:11px 16px;font:inherit;font-weight:600;cursor:pointer;margin-top:12px}
+button.secondary{background:#eef1f5;color:var(--navy);border:1px solid #dce2ea}button.gold{background:var(--gold);color:#1e2a3a}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hidden{display:none!important}.muted{color:var(--muted);font-size:13px}.status{padding:10px 12px;background:#f1f4f8;border-radius:10px;margin:10px 0;font-size:14px;white-space:pre-wrap}
+.item{border-top:1px solid var(--line);padding:12px 0}.item:first-child{border-top:0}.item strong{display:block}.pill{display:inline-block;background:#f4ead5;color:#6d4e16;padding:2px 8px;border-radius:20px;font-size:12px;margin:4px 4px 0 0}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{margin-top:0}
+@media(max-width:600px){.row{grid-template-columns:1fr}main{padding:12px}header{padding:18px 14px}}
+</style>
+</head>
+<body>
+<header><h1>圣经知识大闯关</h1><p>题库管理 · 云端同步 · 视频脚本准备</p></header>
+<main>
+<section class="card" id="configCard">
+<h2>① 连接 Supabase</h2>
+<p class="muted">填写项目连接信息。只使用 Project URL 和 Publishable key；不要填写 Secret key 或数据库密码。</p>
+<label>Project URL</label><input id="projectUrl" placeholder="https://xxxxxxxx.supabase.co" autocomplete="url">
+<label>Publishable key</label><textarea id="publishableKey" placeholder="sb_publishable_..." rows="2"></textarea>
+<div class="actions"><button id="connectBtn">连接项目</button><button class="secondary" id="clearConfigBtn">清除本机配置</button></div>
+<div class="status" id="configStatus">尚未连接</div>
+</section>
+
+<section class="card hidden" id="authCard">
+<h2>② 登录工作台</h2>
+<p class="muted">使用你在 Supabase Authentication → Users 中创建并确认的邮箱和密码。</p>
+<label>邮箱</label><input id="email" type="email" autocomplete="username" placeholder="你的登录邮箱">
+<label>密码</label><input id="password" type="password" autocomplete="current-password" placeholder="你的登录密码">
+<div class="actions"><button id="loginBtn">登录</button><button class="secondary" id="logoutBtn">退出登录</button></div>
+<div class="status" id="authStatus">尚未登录</div>
+</section>
+
+<section class="card hidden" id="appCard">
+<h2>③ 新增圣经题目</h2>
+<label>题目标题</label><input id="title" placeholder="例如：扫罗与失去的驴">
+<div class="row">
+<div><label>分类</label><select id="category"><option>圣经人物</option><option>圣经事件</option><option>圣经地点</option><option>圣经数字</option><option>圣经物品</option><option>异象预言</option><option>经文知识</option></select></div>
+<div><label>难度</label><select id="difficulty"><option>入门</option><option>进阶</option><option>挑战</option></select></div>
+</div>
+<label>第一问</label><textarea id="q1" placeholder="问题内容"></textarea>
+<label>第一问答案</label><textarea id="a1" placeholder="答案内容"></textarea>
+<label>第二问（选填）</label><textarea id="q2" placeholder="问题内容"></textarea>
+<label>第二问答案（选填）</label><textarea id="a2" placeholder="答案内容"></textarea>
+<label>经文出处</label><input id="verse" placeholder="例如：撒母耳记上 9:3–14">
+<label>备注（选填）</label><textarea id="notes" placeholder="核对提示、背景补充等"></textarea>
+<button class="gold" id="saveQuestionBtn">保存到云端题库</button>
+<div class="status" id="saveStatus">新题目默认标记为「待核对」。</div>
+</section>
+
+<section class="card hidden" id="listCard">
+<div class="actions" style="justify-content:space-between;align-items:center"><h2 style="margin:0">④ 我的云端题库</h2><button class="secondary" id="refreshBtn">刷新题库</button></div>
+<div class="muted" id="countText">尚未加载</div><div id="questionList"></div>
+</section>
+</main>
+<script>
+let supabaseClient=null, currentUser=null;
+const $=id=>document.getElementById(id);
+function status(id,msg){$(id).textContent=msg}
+function show(id,on=true){$(id).classList.toggle('hidden',!on)}
+function makeCode(){return 'BQ'+Date.now().toString().slice(-9)}
+function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('connectBtn').onclick=()=>{
+ const url=$('projectUrl').value.trim().replace(/\/$/,'');
+ const key=$('publishableKey').value.trim();
+ if(!/^https:\/\/[a-zA-Z0-9-]+\.supabase\.co$/.test(url)){status('configStatus','请检查 Project URL 格式，应类似 https://xxxx.supabase.co');return}
+ if(!key.startsWith('sb_publishable_')&&!key.startsWith('eyJ')){status('configStatus','请填写 Publishable key（新版通常以 sb_publishable_ 开头）。');return}
+ try{
+  supabaseClient=window.supabase.createClient(url,key);
+  localStorage.setItem('bqs_project_url',url);localStorage.setItem('bqs_publishable_key',key);
+  show('authCard');status('configStatus','连接配置已载入。请使用 Supabase 已确认用户登录。');
+ }catch(e){status('configStatus','初始化失败：'+e.message)}
+};
+$('clearConfigBtn').onclick=()=>{localStorage.removeItem('bqs_project_url');localStorage.removeItem('bqs_publishable_key');$('projectUrl').value='';$('publishableKey').value='';supabaseClient=null;show('authCard',false);show('appCard',false);show('listCard',false);status('configStatus','本机保存的连接配置已清除。')};
+function restoreConfig(){const u=localStorage.getItem('bqs_project_url'),k=localStorage.getItem('bqs_publishable_key');if(u&&k){$('projectUrl').value=u;$('publishableKey').value=k;supabaseClient=window.supabase.createClient(u,k);show('authCard');status('configStatus','已载入本机保存的连接配置。')}}
+$('loginBtn').onclick=async()=>{
+ if(!supabaseClient){status('authStatus','请先连接 Supabase 项目。');return}
+ status('authStatus','正在登录…');
+ const {data,error}=await supabaseClient.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
+ if(error){status('authStatus','登录失败：'+error.message);return}
+ currentUser=data.user;status('authStatus','登录成功：'+currentUser.email);show('appCard');show('listCard');await loadQuestions();
+};
+$('logoutBtn').onclick=async()=>{if(supabaseClient)await supabaseClient.auth.signOut();currentUser=null;show('appCard',false);show('listCard',false);status('authStatus','已退出登录。')};
+$('saveQuestionBtn').onclick=async()=>{
+ if(!currentUser){status('saveStatus','请先登录。');return}
+ const title=$('title').value.trim(),q1=$('q1').value.trim(),a1=$('a1').value.trim(),verse=$('verse').value.trim();
+ if(!title||!q1||!a1||!verse){status('saveStatus','请至少填写：题目标题、第一问、第一问答案、经文出处。');return}
+ const payload={user_id:currentUser.id,code:makeCode(),title,category:$('category').value,question_1:q1,answer_1:a1,question_2:$('q2').value.trim()||null,answer_2:$('a2').value.trim()||null,verse_reference:verse,difficulty:$('difficulty').value,verification_status:'待核对',notes:$('notes').value.trim()||null};
+ status('saveStatus','正在保存…');
+ const {error}=await supabaseClient.from('questions').insert(payload);
+ if(error){status('saveStatus','保存失败：'+error.message+'\n请检查表结构、RLS 策略及登录状态。');return}
+ status('saveStatus','保存成功！题目已写入 Supabase，状态为「待核对」。');
+ ['title','q1','a1','q2','a2','verse','notes'].forEach(id=>$(id).value='');await loadQuestions();
+};
+async function loadQuestions(){
+ const {data,error}=await supabaseClient.from('questions').select('id,code,title,category,question_1,answer_1,question_2,answer_2,verse_reference,difficulty,verification_status,created_at').order('created_at',{ascending:false}).limit(100);
+ if(error){$('questionList').textContent='读取失败：'+error.message;return}
+ $('countText').textContent='显示最近 '+data.length+' 条题目（最多100条）';
+ $('questionList').innerHTML=data.length?data.map(x=>`<div class="item"><strong>${escapeHtml(x.title)}</strong><span class="pill">${escapeHtml(x.category)}</span><span class="pill">${escapeHtml(x.difficulty)}</span><span class="pill">${escapeHtml(x.verification_status)}</span><p>${escapeHtml(x.question_1)}<br><b>答案：</b>${escapeHtml(x.answer_1)}</p>${x.question_2?`<p>${escapeHtml(x.question_2)}<br><b>答案：</b>${escapeHtml(x.answer_2||'')}</p>`:''}<small class="muted">${escapeHtml(x.verse_reference)} · ${escapeHtml(x.code)}</small></div>`).join(''):'题库目前为空。可以在上方新增第一道题。';
+}
+$('refreshBtn').onclick=loadQuestions;
+restoreConfig();
+</script>
+</body></html>
